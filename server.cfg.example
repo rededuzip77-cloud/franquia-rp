@@ -1,0 +1,13 @@
+echo Executing Server Config...
+lanmode 0
+rcon_password change_this_password
+maxplayers 50
+port 7777
+hostname FRANQUIA RP | Roleplay
+ gamemode0 franquia 1
+plugins mysql
+filterscripts
+announce 0
+chatlogging 1
+weburl github.com/rededuzip77-cloud/franquia-rp
+language Portuguese
