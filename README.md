@@ -1,41 +1,40 @@
 # FRANQUIA RP
 
-Base inicial de uma gamemode original de roleplay para SA-MP 0.3.7, escrita em Pawn e preparada para MySQL. O projeto é inspirado em sistemas comuns de servidores RP; não contém código ou arquivos privados de outros servidores.
+Gamemode original em Pawn para SA-MP 0.3.7, com MySQL. Projeto autoral de roleplay; não copia código nem arquivos privados de outros servidores.
 
-> **Importante:** este repositório é um começo funcional, não uma GM completa com todos os sistemas anunciados. Login/cadastro MySQL e estrutura inicial estão incluídos. Empregos, organizações, casas, veículos, celular, VIP, inventário, HUD e demais recursos ainda precisam ser implementados e testados por etapas.
+## O que está implementado agora
 
-## Requisitos
+- Conexão MySQL usando BlueG MySQL R41-4 (`a_mysql`)
+- Cadastro e login por nome de jogador, com estado explícito e proteção de callbacks atrasados
+- Hash e salt de senha usando `SHA256_PassHash`
+- Carregamento e salvamento de nível, experiência, dinheiro, banco, emprego, organização e nível admin
+- Comandos iniciais `/ajuda`, `/saldo` e `/trabalhar` (este último é demonstrativo e não é um emprego completo)
+- Schema inicial para contas, organizações, empregos, casas, empresas, veículos, inventário, celular, VIP, territórios, punições e transações
 
-- Servidor SA-MP 0.3.7 R2 (ou open.mp, após adaptação)
-- Compilador Pawn compatível com SA-MP
-- Plugin MySQL BlueG R41-4 e o include `a_mysql.inc` correspondente
+## O que ainda NÃO está implementado
+
+As tabelas SQL são apenas estrutura para desenvolvimento: elas não significam que os sistemas estejam funcionando dentro do jogo. Ainda faltam a lógica e testes para banco/transferências, empregos reais, polícia/BOPE/ROTAM/SAMU/mecânicos, facções e guerras, propriedades e aluguel, veículos/garagens/combustível/concessionária, celular/GPS, VIP/doações, comandos admin, inventário/comércio, eventos, HUD e mapeamentos/interiores para as três cidades.
+
+## Dependências
+
+- Servidor SA-MP 0.3.7 R2 (ou open.mp com adaptações)
+- Compilador Pawn compatível e includes SA-MP
+- Plugin MySQL BlueG R41-4 com `a_mysql.inc` da mesma versão
 - MySQL 5.7+ ou MariaDB compatível
 
 ## Instalação
 
-1. Baixe o ZIP pelo botão **Code → Download ZIP** ou use o link de download do GitHub.
-2. Copie `gamemodes/franquia.pwn` para a pasta `gamemodes` do servidor.
-3. Instale o plugin MySQL e o include correspondente ao R41-4.
-4. Edite as credenciais no início de `gamemodes/franquia.pwn` antes de compilar. Não publique credenciais reais no GitHub.
-5. Importe `database/schema.sql` no MySQL.
-6. Compile `franquia.pwn` com `pawncc` e configure `server.cfg.example` como `server.cfg`.
-7. Inicie o servidor localmente e teste cadastro/login antes de liberar acesso público.
+1. Baixe o ZIP usando **Code → Download ZIP** no GitHub.
+2. Importe `database/schema.sql` no MySQL.
+3. Configure credenciais locais no topo de `gamemodes/franquia.pwn` — não publique senhas reais.
+4. Copie os plugins e includes compatíveis para as pastas da sua instalação SA-MP.
+5. Compile `gamemodes/franquia.pwn` com `pawncc` e configure `server.cfg.example` como `server.cfg`.
+6. Inicie em ambiente local e confira o log do servidor e do MySQL. Não abra para público antes dos testes.
 
-## Segurança
+Se já importou o schema anterior, faça backup antes de atualizar a tabela `accounts`: `CREATE TABLE IF NOT EXISTS` não adiciona colunas a uma tabela antiga. Em ambiente de teste, recriar o banco é a opção simples; em produção, faça uma migração com `ALTER TABLE` e backup.
 
-A senha é armazenada como hash SHA-256 com salt usando o native `SHA256_PassHash`; isso evita armazenar a senha em texto puro, mas não equivale a um algoritmo moderno de derivação de senha como Argon2id/bcrypt. Para um servidor público, use uma solução de hash apropriada e revise a segurança do plugin, do banco e do host. Use um usuário MySQL dedicado com permissões mínimas.
+## Segurança e limitações
 
-Nunca envie sua senha do banco, token ou senha de hospedagem em mensagens ou commits.
+`SHA256_PassHash` não é um algoritmo moderno de derivação de senha como Argon2id ou bcrypt. Esta base é demonstrativa; para produção, revise o armazenamento de senhas, a configuração do plugin e o host. Use usuário MySQL dedicado com permissões mínimas.
 
-## Estado do projeto
-
-- [x] Estrutura inicial e documentação
-- [x] Conexão MySQL e fluxo básico de cadastro/login
-- [ ] Persistência completa de personagem e economia
-- [ ] Empregos, organizações e facções
-- [ ] Casas, empresas, veículos e garagens
-- [ ] Banco, celular, inventário e comércio
-- [ ] VIP, administração, eventos, HUD e mapeamentos
-- [ ] Testes de compilação e integração no ambiente de destino
-
-Contribuições devem manter código original e documentar dependências e testes.
+O repositório não contém executáveis de servidor, plugin MySQL nem credenciais. A compilação e execução precisam ser verificadas no ambiente SA-MP alvo; não afirmamos compatibilidade testada até essa verificação acontecer.
