@@ -1,10 +1,10 @@
 echo Executing Server Config...
 lanmode 0
-rcon_password change_this_password
+rcon_password CHANGE_THIS_TO_A_LONG_RANDOM_SECRET
 maxplayers 50
 port 7777
 hostname FRANQUIA RP | Roleplay
- gamemode0 franquia 1
+gamemode0 franquia 1
 plugins mysql
 filterscripts
 announce 0

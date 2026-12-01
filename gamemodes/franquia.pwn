@@ -12,10 +12,9 @@
 #define ACCOUNT_REGISTER   2
 #define ACCOUNT_LOGIN      3
 #define ACCOUNT_CREATING   4
-#define ACCOUNT_LOADING    5
-#define ACCOUNT_LOGGED_IN  6
+#define ACCOUNT_LOGGED_IN  5
 
-// Configure localmente. Nunca publique credenciais reais no GitHub.
+#define HUD_UPDATE_MS 1000
 #define MYSQL_HOST     "127.0.0.1"
 #define MYSQL_USER     "franquia_user"
 #define MYSQL_PASS     "change_me"
@@ -24,23 +23,22 @@
 new MySQL:g_SQL;
 new g_AccountState[MAX_PLAYERS];
 new g_Session[MAX_PLAYERS];
-new g_AccountID[MAX_PLAYERS];
-new g_Level[MAX_PLAYERS];
-new g_Experience[MAX_PLAYERS];
 new g_Cash[MAX_PLAYERS];
 new g_Bank[MAX_PLAYERS];
-new g_Job[MAX_PLAYERS];
-new g_Organization[MAX_PLAYERS];
-new g_AdminLevel[MAX_PLAYERS];
+new g_Level[MAX_PLAYERS];
+new g_Experience[MAX_PLAYERS];
 new g_PasswordHash[MAX_PLAYERS][65];
 new g_PasswordSalt[MAX_PLAYERS][65];
 new g_PlayerName[MAX_PLAYERS][MAX_PLAYER_NAME + 1];
+new PlayerText:g_HudText[MAX_PLAYERS];
+new bool:g_HudEnabled[MAX_PLAYERS];
+new g_HudTimer;
 
 main() {}
 
 public OnGameModeInit()
 {
-    SetGameModeText("FRANQUIA RP | Base original");
+    SetGameModeText("FRANQUIA RP | Roleplay");
     ShowPlayerMarkers(PLAYER_MARKERS_MODE_OFF);
     UsePlayerPedAnims();
     DisableInteriorEnterExits();
@@ -55,31 +53,34 @@ public OnGameModeInit()
         return 1;
     }
 
-    print("[FRANQUIA RP] Conectado ao MySQL. Base inicial carregada.");
+    g_HudTimer = SetTimer("UpdatePlayerHUDs", HUD_UPDATE_MS, true);
+    print("[FRANQUIA RP] MySQL conectado. Base e HUD inicial carregados.");
     return 1;
 }
 
 public OnGameModeExit()
 {
+    if (g_HudTimer) KillTimer(g_HudTimer);
+    for (new playerid = 0; playerid < MAX_PLAYERS; playerid++)
+    {
+        DestroyPlayerHUD(playerid);
+    }
     mysql_close(g_SQL);
     return 1;
 }
 
 public OnPlayerConnect(playerid)
 {
-    // O token impede callbacks atrasados de atenderem uma nova conexão no mesmo slot.
     g_Session[playerid]++;
     g_AccountState[playerid] = ACCOUNT_LOOKUP;
-    g_PasswordHash[playerid][0] = '\0';
-    g_PasswordSalt[playerid][0] = '\0';
-    g_AccountID[playerid] = 0;
-    g_Level[playerid] = 1;
-    g_Experience[playerid] = 0;
+    g_PasswordHash[playerid][0] = EOS;
+    g_PasswordSalt[playerid][0] = EOS;
     g_Cash[playerid] = 500;
     g_Bank[playerid] = 0;
-    g_Job[playerid] = 0;
-    g_Organization[playerid] = 0;
-    g_AdminLevel[playerid] = 0;
+    g_Level[playerid] = 1;
+    g_Experience[playerid] = 0;
+    g_HudText[playerid] = PlayerText:INVALID_TEXT_DRAW;
+    g_HudEnabled[playerid] = true;
 
     GetPlayerName(playerid, g_PlayerName[playerid], MAX_PLAYER_NAME + 1);
     TogglePlayerSpectating(playerid, true);
@@ -96,7 +97,6 @@ forward OnAccountLookup(playerid, session);
 public OnAccountLookup(playerid, session)
 {
     if (!IsPlayerConnected(playerid) || g_Session[playerid] != session) return 1;
-
     if (cache_num_rows() > 0)
     {
         cache_get_value_name(0, "password_hash", g_PasswordHash[playerid], sizeof(g_PasswordHash[]));
@@ -107,7 +107,6 @@ public OnAccountLookup(playerid, session)
     }
     else
     {
-        // Estado explícito: não inferimos cadastro pelo conteúdo do hash.
         g_AccountState[playerid] = ACCOUNT_REGISTER;
         ShowPlayerDialog(playerid, DIALOG_ACCOUNT, DIALOG_STYLE_PASSWORD,
             "FRANQUIA RP - Cadastro", "Crie uma senha (6 a 64 caracteres):", "Cadastrar", "Sair");
@@ -119,7 +118,6 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
 {
     #pragma unused listitem
     if (dialogid != DIALOG_ACCOUNT) return 0;
-
     if (!response)
     {
         Kick(playerid);
@@ -128,14 +126,12 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
 
     if (g_AccountState[playerid] == ACCOUNT_REGISTER)
     {
-        new passwordLength = strlen(inputtext);
-        if (passwordLength < 6 || passwordLength > 64)
+        if (strlen(inputtext) < 6 || strlen(inputtext) > 64)
         {
             ShowPlayerDialog(playerid, DIALOG_ACCOUNT, DIALOG_STYLE_PASSWORD,
-                "FRANQUIA RP - Cadastro", "A senha deve ter entre 6 e 64 caracteres. Tente novamente:", "Cadastrar", "Sair");
+                "FRANQUIA RP - Cadastro", "A senha deve ter entre 6 e 64 caracteres:", "Cadastrar", "Sair");
             return 1;
         }
-
         format(g_PasswordSalt[playerid], sizeof(g_PasswordSalt[]), "%d_%d_%d_%d",
             gettime(), random(1000000), playerid, g_Session[playerid]);
         SHA256_PassHash(inputtext, g_PasswordSalt[playerid], g_PasswordHash[playerid], sizeof(g_PasswordHash[]));
@@ -159,12 +155,8 @@ public OnDialogResponse(playerid, dialogid, response, listitem, inputtext[])
                 "FRANQUIA RP - Login", "Senha incorreta. Digite novamente:", "Entrar", "Sair");
             return 1;
         }
-
         LoadPlayerData(playerid);
-        return 1;
     }
-
-    // Ignora respostas repetidas durante consultas/cadastro.
     return 1;
 }
 
@@ -172,15 +164,12 @@ forward OnAccountCreated(playerid, session);
 public OnAccountCreated(playerid, session)
 {
     if (!IsPlayerConnected(playerid) || g_Session[playerid] != session) return 1;
-
     if (cache_affected_rows() != 1)
     {
-        SendClientMessage(playerid, COLOR_RED,
-            "Nao foi possivel criar a conta. O nome talvez ja esteja registrado; confira o MySQL.");
+        SendClientMessage(playerid, COLOR_RED, "Falha ao criar conta; confira o nome e o banco MySQL.");
         Kick(playerid);
         return 1;
     }
-
     SendClientMessage(playerid, COLOR_GREEN, "Conta criada com sucesso.");
     LoadPlayerData(playerid);
     return 1;
@@ -188,10 +177,9 @@ public OnAccountCreated(playerid, session)
 
 stock LoadPlayerData(playerid)
 {
-    g_AccountState[playerid] = ACCOUNT_LOADING;
     new query[192];
     mysql_format(g_SQL, query, sizeof query,
-        "SELECT `id`,`level`,`experience`,`cash`,`bank`,`job`,`organization`,`admin_level` FROM `accounts` WHERE `name`='%e' LIMIT 1",
+        "SELECT `id`,`level`,`experience`,`cash`,`bank` FROM `accounts` WHERE `name`='%e' LIMIT 1",
         g_PlayerName[playerid]);
     mysql_tquery(g_SQL, query, "OnPlayerDataLoaded", "ii", playerid, g_Session[playerid]);
     return 1;
@@ -203,45 +191,88 @@ public OnPlayerDataLoaded(playerid, session)
     if (!IsPlayerConnected(playerid) || g_Session[playerid] != session) return 1;
     if (cache_num_rows() == 0)
     {
-        SendClientMessage(playerid, COLOR_RED, "Erro ao carregar seus dados. Tente entrar novamente.");
+        SendClientMessage(playerid, COLOR_RED, "Nao foi possivel carregar a conta.");
         Kick(playerid);
         return 1;
     }
 
-    cache_get_value_name_int(0, "id", g_AccountID[playerid]);
+    new accountID;
+    cache_get_value_name_int(0, "id", accountID);
     cache_get_value_name_int(0, "level", g_Level[playerid]);
     cache_get_value_name_int(0, "experience", g_Experience[playerid]);
     cache_get_value_name_int(0, "cash", g_Cash[playerid]);
     cache_get_value_name_int(0, "bank", g_Bank[playerid]);
-    cache_get_value_name_int(0, "job", g_Job[playerid]);
-    cache_get_value_name_int(0, "organization", g_Organization[playerid]);
-    cache_get_value_name_int(0, "admin_level", g_AdminLevel[playerid]);
+    SetPVarInt(playerid, "fr_account_id", accountID);
 
     g_AccountState[playerid] = ACCOUNT_LOGGED_IN;
     TogglePlayerSpectating(playerid, false);
     SetSpawnInfo(playerid, 0, 0, 1481.0, -1771.0, 18.8, 0.0, 0, 0, 0, 0, 0, 0);
     SpawnPlayer(playerid);
-    SendClientMessage(playerid, COLOR_WHITE, "Bem-vindo ao FRANQUIA RP! Use /ajuda para ver os comandos base.");
+    SendClientMessage(playerid, COLOR_WHITE, "Bem-vindo ao FRANQUIA RP. Use /ajuda e /hud.");
     return 1;
 }
 
 stock SavePlayerData(playerid)
 {
     if (g_AccountState[playerid] != ACCOUNT_LOGGED_IN) return 0;
-
     new query[256];
     mysql_format(g_SQL, query, sizeof query,
-        "UPDATE `accounts` SET `level`=%d,`experience`=%d,`cash`=%d,`bank`=%d,`job`=%d,`organization`=%d,`admin_level`=%d WHERE `id`=%d",
+        "UPDATE `accounts` SET `level`=%d,`experience`=%d,`cash`=%d,`bank`=%d WHERE `id`=%d",
         g_Level[playerid], g_Experience[playerid], g_Cash[playerid], g_Bank[playerid],
-        g_Job[playerid], g_Organization[playerid], g_AdminLevel[playerid], g_AccountID[playerid]);
+        GetPVarInt(playerid, "fr_account_id"));
     mysql_tquery(g_SQL, query);
     return 1;
 }
 
-stock SpawnAuthenticatedPlayer(playerid)
+stock DestroyPlayerHUD(playerid)
 {
-    #pragma unused playerid
-    // Mantido apenas para compatibilidade; o spawn ocorre após OnPlayerDataLoaded.
+    if (g_HudText[playerid] != PlayerText:INVALID_TEXT_DRAW)
+    {
+        PlayerTextDrawDestroy(playerid, g_HudText[playerid]);
+        g_HudText[playerid] = PlayerText:INVALID_TEXT_DRAW;
+    }
+    return 1;
+}
+
+stock CreatePlayerHUD(playerid)
+{
+    DestroyPlayerHUD(playerid);
+    g_HudText[playerid] = PlayerTextDrawCreate(playerid, 497.0, 90.0, "FRANQUIA RP");
+    PlayerTextDrawAlignment(playerid, g_HudText[playerid], 2);
+    PlayerTextDrawBackgroundColor(playerid, g_HudText[playerid], 0x000000AA);
+    PlayerTextDrawFont(playerid, g_HudText[playerid], 2);
+    PlayerTextDrawLetterSize(playerid, g_HudText[playerid], 0.22, 1.15);
+    PlayerTextDrawColor(playerid, g_HudText[playerid], COLOR_WHITE);
+    PlayerTextDrawSetOutline(playerid, g_HudText[playerid], 1);
+    PlayerTextDrawUseBox(playerid, g_HudText[playerid], 1);
+    PlayerTextDrawBoxColor(playerid, g_HudText[playerid], 0x171717BB);
+    PlayerTextDrawTextSize(playerid, g_HudText[playerid], 610.0, 0.0);
+    if (g_HudEnabled[playerid]) PlayerTextDrawShow(playerid, g_HudText[playerid]);
+    UpdatePlayerHUD(playerid);
+    return 1;
+}
+
+stock UpdatePlayerHUD(playerid)
+{
+    if (!IsPlayerConnected(playerid) || g_AccountState[playerid] != ACCOUNT_LOGGED_IN
+        || g_HudText[playerid] == PlayerText:INVALID_TEXT_DRAW) return 0;
+
+    new Float:health, Float:armour, text[128];
+    GetPlayerHealth(playerid, health);
+    GetPlayerArmour(playerid, armour);
+    format(text, sizeof text, "FRANQUIA RP  |  $%d  |  Banco: $%d  |  Nivel: %d  |  HP: %0.0f  Colete: %0.0f",
+        g_Cash[playerid], g_Bank[playerid], g_Level[playerid], health, armour);
+    PlayerTextDrawSetString(playerid, g_HudText[playerid], text);
+    return 1;
+}
+
+forward UpdatePlayerHUDs();
+public UpdatePlayerHUDs()
+{
+    for (new playerid = 0; playerid < MAX_PLAYERS; playerid++)
+    {
+        UpdatePlayerHUD(playerid);
+    }
     return 1;
 }
 
@@ -252,36 +283,63 @@ public OnPlayerSpawn(playerid)
     SetPlayerVirtualWorld(playerid, 0);
     ResetPlayerMoney(playerid);
     GivePlayerMoney(playerid, g_Cash[playerid]);
+    CreatePlayerHUD(playerid);
     return 1;
 }
 
 public OnPlayerCommandText(playerid, cmdtext[])
 {
     if (g_AccountState[playerid] != ACCOUNT_LOGGED_IN)
-        return SendClientMessage(playerid, COLOR_RED, "Entre na sua conta antes de usar comandos."), 1;
-
+    {
+        SendClientMessage(playerid, COLOR_RED, "Entre na conta antes de usar comandos.");
+        return 1;
+    }
+    if (!strcmp(cmdtext, "/hud", true))
+    {
+        g_HudEnabled[playerid] = !g_HudEnabled[playerid];
+        if (g_HudEnabled[playerid])
+        {
+            if (g_HudText[playerid] == PlayerText:INVALID_TEXT_DRAW) CreatePlayerHUD(playerid);
+            else PlayerTextDrawShow(playerid, g_HudText[playerid]);
+            SendClientMessage(playerid, COLOR_GREEN, "HUD ativado.");
+        }
+        else
+        {
+            if (g_HudText[playerid] != PlayerText:INVALID_TEXT_DRAW) PlayerTextDrawHide(playerid, g_HudText[playerid]);
+            SendClientMessage(playerid, COLOR_YELLOW, "HUD ocultado.");
+        }
+        return 1;
+    }
     if (!strcmp(cmdtext, "/ajuda", true))
     {
-        SendClientMessage(playerid, COLOR_YELLOW, "FRANQUIA RP | Comandos base: /saldo, /trabalhar. Mais sistemas serao adicionados.");
+        SendClientMessage(playerid, COLOR_YELLOW, "Comandos disponiveis: /ajuda, /hud, /saldo, /trabalhar");
         return 1;
     }
     if (!strcmp(cmdtext, "/saldo", true))
     {
         new message[96];
-        format(message, sizeof message, "Dinheiro: $%d | Banco: $%d | Nivel: %d | EXP: %d", g_Cash[playerid], g_Bank[playerid], g_Level[playerid], g_Experience[playerid]);
+        format(message, sizeof message, "Carteira: $%d | Banco: $%d | Nivel: %d | EXP: %d",
+            g_Cash[playerid], g_Bank[playerid], g_Level[playerid], g_Experience[playerid]);
         SendClientMessage(playerid, COLOR_WHITE, message);
+        UpdatePlayerHUD(playerid);
         return 1;
     }
     if (!strcmp(cmdtext, "/trabalhar", true))
     {
-        if (gettime() - GetPVarInt(playerid, "last_work") < 60)
-            return SendClientMessage(playerid, COLOR_RED, "Voce precisa esperar 60 segundos entre trabalhos."), 1;
-        SetPVarInt(playerid, "last_work", gettime());
+        new now = gettime();
+        new lastWork = GetPVarInt(playerid, "fr_last_work");
+        if (lastWork > 0 && now - lastWork < 60)
+        {
+            SendClientMessage(playerid, COLOR_RED, "Espere 60 segundos entre tarefas.");
+            return 1;
+        }
+        SetPVarInt(playerid, "fr_last_work", now);
         g_Cash[playerid] += 100;
-        g_Experience[playerid] += 1;
+        g_Experience[playerid]++;
         GivePlayerMoney(playerid, 100);
         SavePlayerData(playerid);
-        SendClientMessage(playerid, COLOR_GREEN, "Trabalho inicial concluido: recebeu $100 e 1 EXP. Sistema demonstrativo.");
+        UpdatePlayerHUD(playerid);
+        SendClientMessage(playerid, COLOR_GREEN, "Tarefa demonstrativa: recebeu $100 e 1 EXP.");
         return 1;
     }
     return 0;
@@ -291,11 +349,13 @@ public OnPlayerDisconnect(playerid, reason)
 {
     #pragma unused reason
     SavePlayerData(playerid);
-    // Invalida callbacks assíncronos pendentes para este slot.
+    DestroyPlayerHUD(playerid);
     g_Session[playerid]++;
     g_AccountState[playerid] = ACCOUNT_NONE;
-    g_PasswordHash[playerid][0] = '\0';
-    g_PasswordSalt[playerid][0] = '\0';
-    g_PlayerName[playerid][0] = '\0';
+    g_PasswordHash[playerid][0] = EOS;
+    g_PasswordSalt[playerid][0] = EOS;
+    g_PlayerName[playerid][0] = EOS;
+    DeletePVar(playerid, "fr_account_id");
+    DeletePVar(playerid, "fr_last_work");
     return 1;
 }
